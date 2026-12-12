@@ -6,6 +6,7 @@ import { createGeomanInstance } from "@geoman-io/maplibre-geoman-free";
 import MapLibre from "@/components/dataset/MapLibre.client.vue";
 import metadataFixture from "@/tests/fixtures/metadata-1.0.0.json";
 import { axisYears } from "@/utils/timeAxis";
+import { wrapLongitudes } from "@/utils/maplibre/geometry";
 import { useRasterPlayback } from "@/composables/useRasterPlayback";
 import { SkopeColorbar } from "@/utils/skopeColorbar";
 
@@ -31,7 +32,7 @@ const mocks = vi.hoisted(() => {
   };
 
   const appStore = {
-    rasterOpacityPercent: 70,
+    rasterOpacityPercent: { selectArea: 40, visualize: 70 },
     stepNames: [
       "index",
       "dataset-id",
@@ -249,7 +250,7 @@ const uiStubs = {
 
 describe("MapLibre", () => {
   beforeEach(() => {
-    mocks.appStore.rasterOpacityPercent = 70;
+    mocks.appStore.rasterOpacityPercent = { selectArea: 40, visualize: 70 };
     vi.stubGlobal("useRoute", () => mocks.routeState);
     vi.stubGlobal("useNuxtApp", () => ({
       $download: { saveAs: mocks.download },
@@ -274,6 +275,73 @@ describe("MapLibre", () => {
     vi.unstubAllGlobals();
     vi.clearAllMocks();
   });
+
+  it.each(["dataset-id", "dataset-id-visualize-variable"])(
+    "[behavior] shows one world, not copies of it, on %s",
+    async (routeName) => {
+      mocks.routeState.name = routeName;
+      mocks.routeState.params = { id: "paleocar", variable: "ppt_annual" };
+      const wrapper = mount(MapLibre, {
+        global: { stubs: uiStubs },
+        props: { step: 103 },
+      });
+      await flushPromises();
+
+      expect(mocks.mapInstances[0].options.renderWorldCopies).toBe(false);
+      wrapper.unmount();
+    },
+  );
+
+  it.each([
+    ["dataset-id", true],
+    ["dataset-id", false],
+    ["dataset-id-visualize-variable", true],
+  ])(
+    "[behavior] on %s, says where the rest of an area cut at ±180 is (cut: %s)",
+    async (routeName, cut) => {
+      mocks.routeState.name = routeName;
+      mocks.routeState.params = { id: "paleocar", variable: "ppt_annual" };
+      const triangle = [
+        [
+          [165, 0],
+          [180, 0],
+          [180, 7.5],
+          [165, 0],
+        ],
+      ];
+      mocks.datasetStore.geoJson = {
+        type: "Feature",
+        properties: {},
+        geometry: cut
+          ? {
+              type: "MultiPolygon",
+              coordinates: [
+                [
+                  [
+                    [-180, 0],
+                    [-175, 0],
+                    [-175, 10],
+                    [-180, 7.5],
+                    [-180, 0],
+                  ],
+                ],
+                triangle,
+              ],
+            }
+          : { type: "Polygon", coordinates: triangle },
+      };
+      const wrapper = mount(MapLibre, {
+        global: { stubs: uiStubs },
+        props: { step: 103 },
+      });
+      await flushPromises();
+
+      const notice = wrapper.find('[data-test="seam-notice"]');
+      expect(notice.exists()).toBe(cut);
+      if (cut) expect(notice.text()).toContain("opposite edge of the map");
+      wrapper.unmount();
+    },
+  );
 
   it("[behavior] keeps credits below the map and detaches them on navigation", async () => {
     let resize!: () => void;
@@ -514,12 +582,12 @@ describe("MapLibre", () => {
     },
   );
 
-  it("keeps dataset opacity across map views and pending year swaps", async () => {
+  it("keeps each map's dataset opacity across map views and pending year swaps", async () => {
     const options = { global: { stubs: uiStubs } };
     const select = mount(MapLibre, options);
     await flushPromises();
     const selector = 'input[type="range"]';
-    expect(select.get<HTMLInputElement>(selector).element.value).toBe("70");
+    expect(select.get<HTMLInputElement>(selector).element.value).toBe("40");
     const exact = 'input[aria-label="Dataset opacity in percent"]';
     const field = select.get<HTMLInputElement>(exact);
     await select.get(selector).setValue("82");
@@ -548,8 +616,8 @@ describe("MapLibre", () => {
     const visualize = mount(MapLibre, options);
     await flushPromises();
     const map = mocks.mapInstances[1];
-    expect(visualize.get<HTMLInputElement>(selector).element.value).toBe("35");
-    expect(map.getLayer("cog-layer-a").paint["raster-opacity"]).toBe(0.35);
+    expect(visualize.get<HTMLInputElement>(selector).element.value).toBe("70");
+    expect(map.getLayer("cog-layer-a").paint["raster-opacity"]).toBe(0.7);
 
     await visualize.setProps({ step: 104 });
     await visualize.get(exact).setValue("0");
@@ -568,6 +636,14 @@ describe("MapLibre", () => {
       0.61,
     );
     visualize.unmount();
+
+    mocks.routeState.name = "dataset-id";
+    const selectAgain = mount(MapLibre, options);
+    await flushPromises();
+    expect(selectAgain.get<HTMLInputElement>(selector).element.value).toBe(
+      "35",
+    );
+    selectAgain.unmount();
   });
 
   it("[behavior] acknowledges a year only after its raster swap renders", async () => {
@@ -1058,6 +1134,35 @@ describe("MapLibre", () => {
     wrapper.unmount();
   });
 
+  it("[behavior] imports a one-part multipolygon as a polygon", async () => {
+    const wrapper = mount(MapLibre, { global: { stubs: uiStubs } });
+    const input = wrapper.get<HTMLInputElement>("#loadGeoJsonFile");
+    const rings = [
+      [
+        [-109, 36],
+        [-108, 36],
+        [-108, 37],
+        [-109, 36],
+      ],
+    ];
+    Object.defineProperty(input.element, "files", {
+      value: [
+        {
+          text: async () =>
+            JSON.stringify({ type: "MultiPolygon", coordinates: [rings] }),
+        },
+      ],
+    });
+    await input.trigger("change");
+    await flushPromises();
+    expect(mocks.studyArea.save).toHaveBeenCalledWith({
+      type: "Feature",
+      properties: {},
+      geometry: { type: "Polygon", coordinates: rings },
+    });
+    wrapper.unmount();
+  });
+
   it("[behavior] zooms to a point shape without zooming all the way in", async () => {
     vi.useFakeTimers();
     mocks.datasetStore.geoJson = {
@@ -1180,6 +1285,238 @@ describe("MapLibre", () => {
     expect(mocks.geomanInstance.features.importGeoJson).not.toHaveBeenCalled();
     expect(mocks.geomanInstance.destroy).toHaveBeenCalledOnce();
     expect(wrapper.emitted("mapReady")).toBeUndefined();
+  });
+
+  it("[behavior] fits the view to the saved area, not the world copy it was drawn on", async () => {
+    const wrapper = mount(MapLibre, { global: { stubs: uiStubs } });
+    await flushPromises();
+    const map = mocks.mapInstances[0];
+    const drawn = {
+      type: "Feature",
+      properties: {},
+      geometry: { type: "Point", coordinates: [-468, 37] },
+    };
+    // useStudyArea moves saved areas into -180..180.
+    mocks.studyArea.save.mockImplementationOnce(() => {
+      mocks.datasetStore.geoJson = {
+        ...drawn,
+        geometry: { type: "Point", coordinates: [-108, 37] },
+      } as any;
+    });
+    map.fitBounds.mockClear();
+
+    map.eventHandlers["gm:create"].forEach((handler: Function) =>
+      handler({ feature: { getGeoJson: () => drawn } }),
+    );
+
+    expect(mocks.studyArea.save).toHaveBeenCalledWith(drawn);
+    expect(map.fitBounds).toHaveBeenCalledWith(
+      [
+        [-108, 37],
+        [-108, 37],
+      ],
+      expect.anything(),
+    );
+    wrapper.unmount();
+  });
+
+  it("[behavior] reimports a circle drawn on a world copy with its ring and center together", async () => {
+    const previousStore = mocks.datasetStore;
+    const liveStore = reactive({ ...previousStore, geoJson: null });
+    mocks.datasetStore = liveStore;
+    const wrapper = mount(MapLibre, { global: { stubs: uiStubs } });
+    try {
+      await flushPromises();
+      const map = mocks.mapInstances[0];
+      // Geoman draws the ring in the copy it was drawn on, one turn west, and
+      // keeps the center in -180..180.
+      const ring = Array.from({ length: 9 }, (_, i) => [
+        -469 + Math.cos((i * Math.PI) / 4),
+        37 + Math.sin((i * Math.PI) / 4),
+      ]);
+      const drawn = {
+        type: "Feature",
+        properties: { __gm_shape: "circle", __gm_center: [-109, 37] },
+        geometry: { type: "Polygon", coordinates: [ring] },
+      };
+      mocks.studyArea.save.mockImplementationOnce((geoJson: unknown) => {
+        liveStore.geoJson = wrapLongitudes(geoJson) as any;
+      });
+      mocks.geomanInstance.features.importGeoJson.mockClear();
+
+      map.eventHandlers["gm:create"].forEach((handler: Function) =>
+        handler({ feature: { getGeoJson: () => drawn } }),
+      );
+      await flushPromises();
+
+      expect(
+        mocks.geomanInstance.features.importGeoJson,
+      ).toHaveBeenCalledOnce();
+      const { features } = mocks.geomanInstance.features.importGeoJson.mock
+        .calls[0]![0] as any;
+      expect(features[0].properties.__gm_center).toEqual([-109, 37]);
+      for (const [longitude] of features[0].geometry.coordinates[0])
+        expect(Math.abs(longitude + 109)).toBeLessThanOrEqual(1 + 1e-9);
+    } finally {
+      wrapper.unmount();
+      mocks.datasetStore = previousStore;
+    }
+  });
+
+  it.each(["gm:editend", "gm:dragend", "gm:rotateend"])(
+    "[behavior] saves a shape as Geoman reports it at %s",
+    async (event) => {
+      const wrapper = mount(MapLibre, { global: { stubs: uiStubs } });
+      await flushPromises();
+      const map = mocks.mapInstances[0];
+      const edited = {
+        type: "Feature",
+        properties: {},
+        geometry: { type: "Point", coordinates: [-468, 37] },
+      };
+
+      map.eventHandlers[event].forEach((handler: Function) =>
+        handler({ feature: { getGeoJson: () => edited } }),
+      );
+
+      expect(mocks.studyArea.save).toHaveBeenCalledWith(edited);
+      wrapper.unmount();
+    },
+  );
+
+  it("[behavior] saves pieces Geoman drags back side by side as one shape", async () => {
+    const wrapper = mount(MapLibre, { global: { stubs: uiStubs } });
+    await flushPromises();
+    const map = mocks.mapInstances[0];
+    const side = (west: number, east: number) => [
+      [
+        [west, 10],
+        [east, 10],
+        [east, 20],
+        [west, 20],
+        [west, 10],
+      ],
+    ];
+    const dragged = {
+      type: "Feature",
+      properties: {},
+      geometry: {
+        type: "MultiPolygon",
+        coordinates: [side(165, 175), side(155, 165)],
+      },
+    };
+
+    map.eventHandlers["gm:dragend"].forEach((handler: Function) =>
+      handler({ feature: { getGeoJson: () => dragged } }),
+    );
+
+    const [saved] = mocks.studyArea.save.mock.calls[0]! as any[];
+    expect(saved.geometry.type).toBe("Polygon");
+    wrapper.unmount();
+  });
+
+  it("[behavior] replaces the previous drawing and rolls back a failed edit", async () => {
+    const previousStore = mocks.datasetStore;
+    const liveStore = reactive({ ...previousStore, geoJson: null });
+    mocks.datasetStore = liveStore;
+    const wrapper = mount(MapLibre, { global: { stubs: uiStubs } });
+    try {
+      await flushPromises();
+      const map = mocks.mapInstances[0];
+      const features = mocks.geomanInstance.features;
+      const draw = async (event: string, longitude: number) => {
+        const point = {
+          type: "Feature",
+          properties: {},
+          geometry: { type: "Point", coordinates: [longitude, 37] },
+        };
+        map.eventHandlers[event].forEach((handler: Function) =>
+          handler({ feature: { getGeoJson: () => point } }),
+        );
+        await flushPromises();
+        return point;
+      };
+      mocks.studyArea.save.mockImplementation((geometry: any) => {
+        liveStore.geoJson = geometry;
+      });
+      await draw("gm:create", -109);
+      features.deleteAll.mockClear();
+      const replacement = await draw("gm:create", -108);
+      expect(features.deleteAll).toHaveBeenCalledOnce();
+      expect(features.importGeoJson).toHaveBeenLastCalledWith({
+        type: "FeatureCollection",
+        features: [replacement],
+      });
+      expect(liveStore.geoJson).toEqual(replacement);
+
+      features.importGeoJson.mockClear();
+      mocks.studyArea.save.mockImplementationOnce(() => {
+        throw new Error("The polygon could not be split.");
+      });
+      await draw("gm:editend", -107);
+      expect(mocks.messageError).toHaveBeenCalledWith(
+        expect.stringContaining("could not be split"),
+      );
+      expect(features.importGeoJson).toHaveBeenLastCalledWith({
+        type: "FeatureCollection",
+        features: [replacement],
+      });
+    } finally {
+      mocks.studyArea.save.mockReset();
+      wrapper.unmount();
+      mocks.datasetStore = previousStore;
+    }
+  });
+
+  it("[behavior] keeps Geoman's shape when saving keeps it as reported", async () => {
+    const previousStore = mocks.datasetStore;
+    const liveStore = reactive({ ...previousStore, geoJson: null });
+    mocks.datasetStore = liveStore;
+    const wrapper = mount(MapLibre, { global: { stubs: uiStubs } });
+    try {
+      await flushPromises();
+      const map = mocks.mapInstances[0];
+      const edited = {
+        type: "Feature",
+        properties: {},
+        geometry: { type: "Point", coordinates: [-108, 37] },
+      };
+      mocks.studyArea.save.mockImplementation((geoJson: any) => {
+        liveStore.geoJson = geoJson;
+      });
+      mocks.geomanInstance.features.deleteAll.mockClear();
+      mocks.geomanInstance.features.importGeoJson.mockClear();
+
+      // Importing would replace the feature mid-edit and end the edit.
+      map.eventHandlers["gm:editend"].forEach((handler: Function) =>
+        handler({ feature: { getGeoJson: () => edited } }),
+      );
+      await flushPromises();
+      expect(mocks.geomanInstance.features.deleteAll).not.toHaveBeenCalled();
+      expect(
+        mocks.geomanInstance.features.importGeoJson,
+      ).not.toHaveBeenCalled();
+
+      // Later changes from elsewhere, such as switching datasets and back,
+      // are imported, even one equal to that save.
+      liveStore.geoJson = {
+        ...edited,
+        geometry: { type: "Point", coordinates: [10, 45] },
+      } as any;
+      await flushPromises();
+      liveStore.geoJson = edited as any;
+      await flushPromises();
+      expect(mocks.geomanInstance.features.importGeoJson).toHaveBeenCalledTimes(
+        2,
+      );
+      expect(
+        mocks.geomanInstance.features.importGeoJson.mock.calls[1]![0],
+      ).toEqual({ type: "FeatureCollection", features: [edited] });
+    } finally {
+      mocks.studyArea.save.mockReset();
+      wrapper.unmount();
+      mocks.datasetStore = previousStore;
+    }
   });
 
   it("[behavior] synchronizes stored geometry without saving Geoman's programmatic events", async () => {

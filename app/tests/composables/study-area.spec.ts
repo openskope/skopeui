@@ -9,6 +9,7 @@ import {
   timeSeriesResponseFixture,
 } from "@/tests/fixtures/page-fixtures";
 import { useAnalysisStore } from "@/stores/analysis";
+import geometryContract from "@/tests/fixtures/geometry-contract.json";
 import metadataFixture from "@/tests/fixtures/metadata-1.0.0.json";
 import type { Dataset } from "@/types/metadata";
 import { useDatasetStore } from "@/stores/dataset";
@@ -120,6 +121,93 @@ describe("study-area persistence", () => {
       );
     },
   );
+
+  // Geoman reports positions in the world copy a shape was drawn on, and
+  // earlier versions saved them that way.
+  const onAnotherCopy = {
+    ...area,
+    geometry: { type: "Point", coordinates: [-468.5, 37] },
+  };
+
+  it("saves an area drawn on another world copy in -180..180", () => {
+    useStudyArea().save(onAnotherCopy);
+    expect(useDatasetStore().geoJson).toEqual(area);
+    expect(JSON.parse(localStorage.getItem("geojson:paleocar_v3")!)).toEqual(
+      area,
+    );
+  });
+
+  it("moves an area saved on another world copy into -180..180 on restore", () => {
+    localStorage.setItem("geojson:paleocar_v3", JSON.stringify(onAnotherCopy));
+    useStudyArea().restore();
+    expect(useDatasetStore().geoJson).toEqual(area);
+  });
+
+  it("cuts an area saved across ±180 on another world copy on restore", () => {
+    const splitAtTheSeam = geometryContract.cases.find(
+      ({ name }) => name === "multipolygon split at the antimeridian",
+    )!.geometry;
+    const acrossTheSeam = {
+      type: "Feature",
+      properties: {},
+      geometry: {
+        type: "Polygon",
+        coordinates: [
+          [
+            [525, 0],
+            [545, 0],
+            [545, 10],
+            [525, 0],
+          ],
+        ],
+      },
+    };
+    localStorage.setItem("geojson:paleocar_v3", JSON.stringify(acrossTheSeam));
+    useStudyArea().restore();
+    expect(useDatasetStore().geoJson).toEqual({
+      ...acrossTheSeam,
+      geometry: splitAtTheSeam,
+    });
+  });
+
+  it("recovers from an oversized stored span and preserves a good selection on a failed save", () => {
+    const oversized = {
+      type: "Polygon",
+      coordinates: [
+        [
+          [0, 0],
+          [36_000_000, 0],
+          [1, 1],
+          [0, 0],
+        ],
+      ],
+    };
+    const key = "geojson:paleocar_v3";
+    localStorage.setItem(key, JSON.stringify(oversized));
+    const studyArea = useStudyArea();
+    studyArea.restore();
+    expect(useDatasetStore().geoJson).toBeNull();
+    expect(useMessagesStore().messages.at(-1)?.message).toContain(
+      "replacement",
+    );
+
+    studyArea.save(area);
+    // A collinear ring across the seam produces no polygon after clipping.
+    const collapsed = {
+      type: "Polygon",
+      coordinates: [
+        [
+          [179, 0],
+          [181, 0],
+          [182, 0],
+          [179, 0],
+        ],
+      ],
+    };
+    expect(() => studyArea.save(collapsed)).toThrow("could not be split");
+    expect(useDatasetStore().geoJson).toEqual(area);
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual(area);
+  });
 
   it("keeps a transient active area instead of replacing it with the persisted one", () => {
     localStorage.setItem("geojson:paleocar_v3", JSON.stringify(area));

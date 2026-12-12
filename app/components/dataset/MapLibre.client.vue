@@ -1,6 +1,7 @@
 <template>
   <v-card
     class="map-card"
+    :class="{ 'select-area': isSelectArea }"
     height="100%"
     width="100%"
     elevation="1"
@@ -18,11 +19,11 @@
         <label class="opacity-slider">
           Dataset opacity
           <input
-            v-model.number="appStore.rasterOpacityPercent"
+            v-model.number="rasterOpacityPercent"
             type="range"
             min="0"
             max="100"
-            :aria-valuetext="appStore.rasterOpacityPercent + '%'"
+            :aria-valuetext="rasterOpacityPercent + '%'"
           />
         </label>
         <label class="opacity-value">
@@ -33,7 +34,7 @@
             max="100"
             step="1"
             aria-label="Dataset opacity in percent"
-            :value="opacityDraft ?? appStore.rasterOpacityPercent"
+            :value="opacityDraft ?? rasterOpacityPercent"
             @input="updateOpacityFromInput"
             @blur="commitOpacityInput"
             @keydown.enter.prevent="commitOpacityInput"
@@ -75,6 +76,14 @@
     <v-card-text class="map">
       <div class="map-frame">
         <div ref="mapContainer" class="maplibre-map" />
+        <div
+          v-if="cutAtSeam"
+          class="seam-notice"
+          role="status"
+          data-test="seam-notice"
+        >
+          {{ CUT_AT_SEAM_NOTICE }}
+        </div>
         <div
           v-if="cursorHint && drawPointer"
           class="draw-cursor-hint"
@@ -142,12 +151,14 @@ import { useStudyArea } from "@/composables/useStudyArea";
 import { useAppStore } from "@/stores/app";
 import { useDatasetStore } from "@/stores/dataset";
 import { useMessagesStore } from "@/stores/messages";
-import { parseImportedStudyArea } from "@/utils/studyArea";
+import { parseImportedStudyArea, singlePartAsPolygon } from "@/utils/studyArea";
 import { getBasemaps, DEFAULT_BASEMAP_ID } from "@/utils/maplibre/basemaps";
 import { createMapScene } from "@/utils/maplibre/scene";
 import { createRasterController } from "@/utils/maplibre/raster";
 import { createStudyAreaController } from "@/utils/maplibre/studyArea";
+import { isCutAtSeam } from "@/utils/maplibre/geometry";
 import {
+  CUT_AT_SEAM_NOTICE,
   DRAW_CALLOUT,
   EDIT_CALLOUT,
   TOOL_INSTRUCTIONS,
@@ -180,6 +191,17 @@ const currentStep = computed(() =>
   appStore.stepNames.findIndex((step: unknown) => step === route.name),
 );
 const isSelectArea = computed(() => currentStep.value === 1);
+// Each map keeps its own data-layer opacity (see the app store).
+const opacityMap = computed(() =>
+  isSelectArea.value ? "selectArea" : "visualize",
+);
+const rasterOpacityPercent = computed({
+  get: () => appStore.rasterOpacityPercent[opacityMap.value],
+  set: (percent: number) => {
+    appStore.rasterOpacityPercent[opacityMap.value] = percent;
+  },
+});
+const cutAtSeam = computed(() => isCutAtSeam(datasetStore.geoJson));
 const activeTool = ref<string | null>(null);
 const cursorHint = computed(
   () => activeTool.value && TOOL_INSTRUCTIONS[activeTool.value],
@@ -225,7 +247,7 @@ const legendOptions = computed((): ColorbarOptions | null => {
 
 const raster = createRasterController({
   template: () => tileTemplate.value,
-  opacity: () => appStore.rasterOpacityPercent / 100,
+  opacity: () => rasterOpacityPercent.value / 100,
   bounds: () => metadata.value?.bbox,
   legendOptions: () => legendOptions.value,
   legendPosition: () => (isSelectArea.value ? "bottom-right" : "bottom-left"),
@@ -261,6 +283,7 @@ const drawing = createStudyAreaController({
   geometry: () => datasetStore.geoJson,
   save: studyArea.save,
   clear: studyArea.clear,
+  onSaveError: (message) => messageStore.error(message),
   onTool: (tool) => {
     activeTool.value = tool;
   },
@@ -295,7 +318,7 @@ const opacityDraft = ref<string | null>(null);
 function updateOpacityFromInput(event: Event) {
   const input = event.currentTarget as HTMLInputElement;
   if (input.validity.valid && Number.isInteger(input.valueAsNumber)) {
-    appStore.rasterOpacityPercent = input.valueAsNumber;
+    rasterOpacityPercent.value = input.valueAsNumber;
     opacityDraft.value = null;
   } else {
     opacityDraft.value = input.value;
@@ -306,10 +329,10 @@ function commitOpacityInput(event: Event) {
   const input = event.currentTarget as HTMLInputElement;
   if (Number.isFinite(input.valueAsNumber)) {
     const rounded = Math.round(input.valueAsNumber);
-    appStore.rasterOpacityPercent = Math.min(100, Math.max(0, rounded));
+    rasterOpacityPercent.value = Math.min(100, Math.max(0, rounded));
   }
   opacityDraft.value = null;
-  input.value = String(appStore.rasterOpacityPercent);
+  input.value = String(rasterOpacityPercent.value);
 }
 
 function getTileTemplate(): string | null {
@@ -353,7 +376,7 @@ async function loadGeoJson(event: Event) {
     } catch {
       throw new Error("The file is not valid JSON. Choose a GeoJSON file.");
     }
-    const feature = parseImportedStudyArea(data);
+    const feature = singlePartAsPolygon(parseImportedStudyArea(data));
     studyArea.save(feature);
   } catch (error) {
     if (!isCurrent()) return;
@@ -404,7 +427,7 @@ watch(
     raster.preloadStep(preloadStep);
   },
 );
-watch(() => appStore.rasterOpacityPercent, raster.updateOpacity);
+watch(rasterOpacityPercent, raster.updateOpacity);
 watch(tileTemplate, () => raster.reset(props.step));
 watch([legendOptions, legendVisible], ([options, visible]) =>
   raster.updateLegend(visible ? options : null),
@@ -424,6 +447,18 @@ watch([legendOptions, legendVisible], ([options, visible]) =>
   position: relative;
   z-index: 1;
   overflow: visible;
+}
+
+/* Tall enough for the whole drawing toolbar (about 285 px); when the window
+   is shorter, the page scrolls instead. Phones have their own minimum below. */
+@media (min-width: 600px) {
+  .select-area .map {
+    min-height: auto;
+  }
+
+  .select-area .map-frame {
+    min-height: 300px;
+  }
 }
 
 .map-frame {
@@ -447,6 +482,22 @@ watch([legendOptions, legendVisible], ([options, visible]) =>
   background: rgba(0, 0, 0, 0.75);
   color: #fff;
   font-size: 12px;
+  line-height: 1.4;
+  pointer-events: none;
+}
+
+.seam-notice {
+  position: absolute;
+  z-index: 5;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(420px, calc(100% - 120px));
+  padding: 6px 10px;
+  border-radius: 4px;
+  background: #fff;
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.1);
+  font-size: 13px;
   line-height: 1.4;
   pointer-events: none;
 }
