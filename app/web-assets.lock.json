@@ -1,13 +1,13 @@
 {
   "schema_version": 1,
   "repository": "https://github.com/openskope/openskope.github.io.git",
-  "revision": "5c5b88da56fcc37abb160d76e47e18943f948e85",
+  "revision": "89be0936e2cc6c053bb6773113a43070e17e582d",
   "source_directory": "shared/web",
   "files": {
     "footer.json": "95ef846f9c6e9ca187494e3472406191bffb909e609601c313555e16581720b2",
     "tokens.json": "87c746e0e5b6d5681959fec463baebcbd8415bc0102c364dc15b0bbd01c4ba0d",
     "footer.css": "0b7106542972b3cccc95909cf2f4afe97e5b99df4dfbf824f1fae176df1b710d",
     "application-policy.json": "ed0f73d03f34a40d5e5ec8d11d4a0106c68f52cec8cae5ce2dac19f6d97b6a4b",
-    "CITATION.cff": "44dae00121b86108d7c4f0976c98a42932c0e554c7af2ba97504c736e0a82f30"
+    "CITATION.cff": "953d2f2e1c4b678b1564f600e9a477b038787e525b37351b4ea46220a721eb64"
   }
 }

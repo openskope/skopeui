@@ -1,11 +1,19 @@
 # Synthesizing Knowledge of Past Environments
 
-[![DOI](https://zenodo.org/badge/159711888.svg)](https://zenodo.org/badge/latestdoi/159711888)
+[![DOI](https://zenodo.org/badge/github/159711888.svg)](https://doi.org/10.5281/zenodo.6522973)
 [![Build/Test Docker Image CI](https://github.com/openskope/skopeui/actions/workflows/docker-ci.yml/badge.svg)](https://github.com/openskope/skopeui/actions/workflows/docker-ci.yml)
 
 SkopeUI is the Nuxt 4 frontend for the [Synthesizing Knowledge of Past Environments](https://www.openskope.org/) platform. It provides dataset discovery, interactive MapLibre visualization, study-area selection, and time-series analysis backed by [skope-api](https://github.com/openskope/skope-api).
 
 Install Git, GNU Make 4.3 or newer, Docker, and Docker Compose on the host. Node and npm commands run inside the application container. Runtime and package-manager versions are defined in [the Dockerfile](app/Dockerfile) and [package.json](app/package.json); dependencies are installed reproducibly with `npm ci` from `app/package-lock.json`.
+
+## December 2026 release
+
+[SKOPE UI v2026.12](https://github.com/openskope/skopeui/releases/tag/v2026.12)
+passed QA in staging and production with
+[SKOPE API v2026.12](https://github.com/openskope/skope-api/releases/tag/v2026.12).
+See the [v2026.12 user guide](https://www.openskope.org/users-guide/v2026.12/)
+and the [citation metadata](CITATION.cff).
 
 ## Local development
 
