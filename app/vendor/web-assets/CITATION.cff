@@ -29,12 +29,14 @@ authors:
   given-names: "Manuela"
   orcid: "https://orcid.org/0000-0002-9165-0783"
 title: "Synthesizing Knowledge of Past Environments (SKOPE) Web Application"
-doi: "10.5281/zenodo.8415956"
+# Zenodo's concept DOI identifies the application across releases.
+doi: "10.5281/zenodo.6522973"
 abstract: >
   SKOPE (Synthesizing Knowledge of Past Environments) is an online resource for paleoenvironmental data and models. It enables scholars to easily discover, explore, visualize, and synthesize knowledge of environments in the recent or remote past. Given a location and temporal interval, SKOPE offers access to diverse sources of long-term, high-resolution environmental data. SKOPE builds on vast amounts of prior data collection and previous research, transforming those into readily usable environmental knowledge.
 
   The initial prototype of the SKOPE application was developed with contributions from Adam Brin, Johnathan Rush, Sarah Oas, Jeffrey Terstriep, Xingchen Hong, and Shaowen Wang.
 repository-code: 'https://github.com/openskope/skopeui'
+repository-artifact: 'https://github.com/openskope/skopeui/releases/tag/v2026.12'
 url: 'https://app.openskope.org'
 repository: 'https://github.com/openskope/skopeui'
 keywords:
@@ -45,5 +47,5 @@ keywords:
   - lbda
   - srtm
 license: MIT
-version: v2023.10
-date-released: '2023-10-06'
+version: v2026.12
+date-released: '2026-12-12'

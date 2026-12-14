@@ -7,6 +7,14 @@ SkopeUI is the Nuxt 4 frontend for the [Synthesizing Knowledge of Past Environme
 
 Install Git, GNU Make 4.3 or newer, Docker, and Docker Compose on the host. Node and npm commands run inside the application container. Runtime and package-manager versions are defined in [the Dockerfile](app/Dockerfile) and [package.json](app/package.json); dependencies are installed reproducibly with `npm ci` from `app/package-lock.json`.
 
+## December 2026 release
+
+[SKOPE UI v2026.12](https://github.com/openskope/skopeui/releases/tag/v2026.12)
+passed QA in staging and production with
+[SKOPE API v2026.12](https://github.com/openskope/skope-api/releases/tag/v2026.12).
+See the [v2026.12 user guide](https://www.openskope.org/users-guide/v2026.12/)
+and the [citation metadata](CITATION.cff).
+
 ## Local development
 
 Start the development server at <http://localhost:3000>:
