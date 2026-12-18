@@ -7,6 +7,9 @@
   "schedule": [
     "* 0-5 * * 1"
   ],
+  "vulnerabilityAlerts": {
+    "enabled": true
+  },
   "packageRules": [
     {
       "matchDatasources": [
