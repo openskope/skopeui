@@ -139,6 +139,10 @@ licenses, Unicode subsets and content-hashed asset URLs. See [font maintenance](
 
 ## Maintenance
 
+Renovate proposes routine dependency updates on Mondays from 00:00 to 06:00
+America/Phoenix and uses GitHub's Dependabot alerts to propose supported security
+fixes outside that window. See the [dependency bot settings and alert procedure](https://github.com/openskope/openskope.github.io/blob/main/docs/dependency-upgrades.md#automated-checks-and-security-alerts).
+
 The Docker build follows the active Node LTS image and enforces the supported engine ranges in `app/package.json`. When LTS moves outside those ranges, CI fails until the new runtime and dependencies are reviewed. Rebuild regularly to receive base-image updates. Production contains only the Node runtime, required system packages, and Nuxt's built output; npm is available in the development image.
 
 When changing dependencies, regenerate `app/package-lock.json` in Docker, rebuild the image, and recreate the development container as described above. Check compatibility with the framework and build tools, and select stable releases explicitly: a package's `latest` tag can point to a prerelease. Keep exact versions in the Dockerfile, package manifest, and lockfile rather than duplicating them in documentation.
