@@ -79,7 +79,7 @@
       "tar": "^8.1.1"
     },
     "glob": "^15.0.0",
-    "minimatch": "^11.0.8"
+    "minimatch": "^11.0.21"
   },
   "allowScripts": {
     "@parcel/watcher": true,
